@@ -560,9 +560,17 @@
             }
         });
 
-        // Try to load the default CSV if available
+        // Load example CSV data on page load
         window.addEventListener('load', function() {
-            // You can preload a CSV here if needed
+            const exampleCSV = `Stakeholder,Relations
+Jack,"Lil,Eddie"
+Ben,Jack`;
+            try {
+                const data = parseCSV(exampleCSV);
+                buildGraph(data);
+            } catch (error) {
+                console.error('Error loading example data:', error);
+            }
         });
     </script>
 </body>
