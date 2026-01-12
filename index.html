@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stakeholder Relations Graph</title>
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .header-content {
+            flex: 1;
+            text-align: left;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 1.1em;
+        }
+
+        .file-input-wrapper {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .file-input-label {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.3s;
+            display: inline-block;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            white-space: nowrap;
+        }
+
+        .file-input-label:hover {
+            background: rgba(255, 255, 255, 0.3);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        canvas{
+            height: calc(100vh - 280px);
+        }
+
+        .graph-container {
+            /*height: calc(100vh - 280px);*/
+            min-height: 800px;
+            width: 100%;
+            position: relative;
+            background: #fafafa;
+        }
+
+        #network {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .info-panel {
+            padding: 20px 30px;
+            background: #f8f9fa;
+            border-top: 2px solid #e9ecef;
+        }
+
+        .info-panel h3 {
+            color: #495057;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+
+        .selected-node-info {
+            background: white;
+            padding: 15px;
+            border-radius: 6px;
+            border-left: 4px solid #667eea;
+            margin-top: 10px;
+        }
+
+        .selected-node-info h4 {
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+
+        .relations-list {
+            list-style: none;
+            padding-left: 0;
+        }
+
+        .relations-list li {
+            padding: 8px 12px;
+            margin: 5px 0;
+            background: #e9ecef;
+            border-radius: 4px;
+            color: #495057;
+        }
+
+        .instructions {
+            padding: 20px 30px;
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            margin: 20px 30px;
+            border-radius: 4px;
+        }
+
+        .instructions h3 {
+            color: #856404;
+            margin-bottom: 10px;
+        }
+
+        .instructions ul {
+            margin-left: 20px;
+            color: #856404;
+        }
+
+        .instructions li {
+            margin: 5px 0;
+        }
+
+        .error-message {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            margin: 20px 30px;
+            border-radius: 6px;
+            border-left: 4px solid #dc3545;
+            display: none;
+        }
+
+        .error-message.show {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="header-content">
+                <h1>📊 Stakeholder Relations Graph</h1>
+                <p>Visualize relationships between stakeholders interactively</p>
+            </div>
+            <div class="file-input-wrapper">
+                <label for="csvFile" class="file-input-label">
+                    📁 Choose File
+                </label>
+                <input type="file" id="csvFile" accept=".csv,.xlsx,.xls" />
+            </div>
+        </div>
+
+        <div class="error-message" id="errorMessage"></div>
+
+        <div class="graph-container">
+            <div id="network"></div>
+        </div>
+
+        <div class="info-panel">
+            <h3>Node Information</h3>
+            <div class="selected-node-info" id="nodeInfo" style="display: none;">
+                <h4 id="nodeName"></h4>
+                <p><strong>Relations:</strong></p>
+                <ul class="relations-list" id="relationsList"></ul>
+            </div>
+            <div id="noSelection" style="color: #6c757d; font-style: italic;">
+                Click on a node to see its relations
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let network = null;
+        let nodes = new vis.DataSet([]);
+        let edges = new vis.DataSet([]);
+        let stakeholderData = {};
+
+        // Parse XLSX content
+        function parseXLSX(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    try {
+                        const arrayBuffer = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+                        
+                        // Get the first sheet
+                        const firstSheetName = workbook.SheetNames[0];
+                        const worksheet = workbook.Sheets[firstSheetName];
+                        
+                        // Convert to JSON
+                        const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                        
+                        if (jsonData.length < 2) {
+                            throw new Error('Excel file must have at least a header and one data row');
+                        }
+
+                        const headers = jsonData[0].map(h => String(h).trim());
+                        const stakeholderIndex = headers.findIndex(h => h.toLowerCase() === 'stakeholder');
+                        const relationsIndex = headers.findIndex(h => h.toLowerCase() === 'relations');
+
+                        if (stakeholderIndex === -1 || relationsIndex === -1) {
+                            throw new Error('Excel file must contain "Stakeholder" and "Relations" columns');
+                        }
+
+                        const data = {};
+                        
+                        for (let i = 1; i < jsonData.length; i++) {
+                            const row = jsonData[i];
+                            if (!row || row.length === 0) continue;
+
+                            const stakeholder = row[stakeholderIndex] ? String(row[stakeholderIndex]).trim() : '';
+                            const relations = row[relationsIndex] ? String(row[relationsIndex]).trim() : '';
+
+                            if (stakeholder) {
+                                const relationList = relations ? relations.split(',').map(r => r.trim()).filter(r => r) : [];
+                                data[stakeholder] = relationList;
+                            }
+                        }
+
+                        resolve(data);
+                    } catch (error) {
+                        reject(error);
+                    }
+                };
+                reader.onerror = function() {
+                    reject(new Error('Failed to read Excel file'));
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // Parse CSV content
+        function parseCSV(text) {
+            const lines = text.split('\n').filter(line => line.trim());
+            if (lines.length < 2) {
+                throw new Error('CSV file must have at least a header and one data row');
+            }
+
+            const headers = lines[0].split(',').map(h => h.trim());
+            const stakeholderIndex = headers.findIndex(h => h.toLowerCase() === 'stakeholder');
+            const relationsIndex = headers.findIndex(h => h.toLowerCase() === 'relations');
+
+            if (stakeholderIndex === -1 || relationsIndex === -1) {
+                throw new Error('CSV must contain "Stakeholder" and "Relations" columns');
+            }
+
+            const data = {};
+            
+            for (let i = 1; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line) continue;
+
+                // Handle quoted values with commas
+                let stakeholder = '';
+                let relations = '';
+                let inQuotes = false;
+                let currentField = '';
+                let fieldIndex = 0;
+
+                for (let j = 0; j < line.length; j++) {
+                    const char = line[j];
+                    
+                    if (char === '"') {
+                        inQuotes = !inQuotes;
+                    } else if (char === ',' && !inQuotes) {
+                        if (fieldIndex === stakeholderIndex) {
+                            stakeholder = currentField.trim();
+                        } else if (fieldIndex === relationsIndex) {
+                            relations = currentField.trim();
+                        }
+                        currentField = '';
+                        fieldIndex++;
+                    } else {
+                        currentField += char;
+                    }
+                }
+
+                // Handle last field
+                if (fieldIndex === stakeholderIndex) {
+                    stakeholder = currentField.trim();
+                } else if (fieldIndex === relationsIndex) {
+                    relations = currentField.trim();
+                }
+
+                if (stakeholder) {
+                    const relationList = relations ? relations.split(',').map(r => r.trim()).filter(r => r) : [];
+                    data[stakeholder] = relationList;
+                }
+            }
+
+            return data;
+        }
+
+        // Build graph from data
+        function buildGraph(data) {
+            stakeholderData = data;
+            const nodeSet = new Set();
+            const edgeList = [];
+
+            // Collect all stakeholders (nodes)
+            Object.keys(data).forEach(stakeholder => {
+                nodeSet.add(stakeholder);
+                data[stakeholder].forEach(relation => {
+                    nodeSet.add(relation);
+                });
+            });
+
+            // Create nodes
+            const nodeArray = Array.from(nodeSet).map((name, index) => ({
+                id: index,
+                label: name,
+                color: {
+                    background: '#667eea',
+                    border: '#5568d3',
+                    highlight: {
+                        background: '#764ba2',
+                        border: '#667eea'
+                    }
+                },
+                font: { 
+                    color: 'white', 
+                    size: 16,
+                    face: 'Segoe UI',
+                    align: 'center'
+                },
+                shape: 'ellipse',
+                size: 50,
+                widthConstraint: {
+                    maximum: 120
+                }
+            }));
+
+            // Create name to id mapping
+            const nameToId = {};
+            nodeArray.forEach(node => {
+                nameToId[node.label] = node.id;
+            });
+
+            // Create edges
+            Object.keys(data).forEach(stakeholder => {
+                const fromId = nameToId[stakeholder];
+                data[stakeholder].forEach(relation => {
+                    const toId = nameToId[relation];
+                    if (toId !== undefined) {
+                        edgeList.push({
+                            from: fromId,
+                            to: toId,
+                            arrows: 'to',
+                            color: { color: '#667eea', highlight: '#764ba2' },
+                            width: 2
+                        });
+                    }
+                });
+            });
+
+            nodes.clear();
+            edges.clear();
+            nodes.add(nodeArray);
+            edges.add(edgeList);
+
+            // Create network
+            const container = document.getElementById('network');
+            const data_vis = { nodes: nodes, edges: edges };
+            const options = {
+                nodes: {
+                    borderWidth: 2,
+                    shadow: true,
+                    font: {
+                        size: 16,
+                        color: 'white',
+                        face: 'Segoe UI',
+                        align: 'center'
+                    },
+                    labelHighlightBold: true
+                },
+                edges: {
+                    shadow: true,
+                    smooth: {
+                        type: 'continuous',
+                        roundness: 0.5
+                    }
+                },
+                physics: {
+                    enabled: true,
+                    stabilization: {
+                        iterations: 200
+                    },
+                    barnesHut: {
+                        gravitationalConstant: -2000,
+                        centralGravity: 0.3,
+                        springLength: 200,
+                        springConstant: 0.04,
+                        damping: 0.09
+                    }
+                },
+                interaction: {
+                    hover: true,
+                    tooltipDelay: 200,
+                    zoomView: true,
+                    dragView: true
+                }
+            };
+
+            if (network) {
+                network.destroy();
+            }
+
+            network = new vis.Network(container, data_vis, options);
+
+            // Handle node selection
+            network.on('click', function(params) {
+                if (params.nodes.length > 0) {
+                    const nodeId = params.nodes[0];
+                    const node = nodes.get(nodeId);
+                    const stakeholderName = node.label;
+                    
+                    document.getElementById('nodeName').textContent = stakeholderName;
+                    document.getElementById('nodeInfo').style.display = 'block';
+                    document.getElementById('noSelection').style.display = 'none';
+                    
+                    const relationsList = document.getElementById('relationsList');
+                    relationsList.innerHTML = '';
+                    
+                    const relations = stakeholderData[stakeholderName] || [];
+                    if (relations.length === 0) {
+                        relationsList.innerHTML = '<li style="color: #6c757d; font-style: italic;">No relations</li>';
+                    } else {
+                        relations.forEach(relation => {
+                            const li = document.createElement('li');
+                            li.textContent = relation;
+                            relationsList.appendChild(li);
+                        });
+                    }
+
+                    // Highlight selected node and its connections
+                    const connectedEdges = edges.get().filter(edge => 
+                        edge.from === nodeId || edge.to === nodeId
+                    );
+                    const connectedNodeIds = new Set([nodeId]);
+                    connectedEdges.forEach(edge => {
+                        connectedNodeIds.add(edge.from);
+                        connectedNodeIds.add(edge.to);
+                    });
+
+                    // Update node colors
+                    nodes.forEach(node => {
+                        if (connectedNodeIds.has(node.id)) {
+                            nodes.update({
+                                id: node.id,
+                                color: {
+                                    background: node.id === nodeId ? '#764ba2' : '#9b7bc7',
+                                    border: node.id === nodeId ? '#667eea' : '#764ba2'
+                                }
+                            });
+                        } else {
+                            nodes.update({
+                                id: node.id,
+                                color: {
+                                    background: '#e9ecef',
+                                    border: '#adb5bd'
+                                }
+                            });
+                        }
+                    });
+                } else {
+                    // Reset all nodes to original color
+                    nodes.forEach(node => {
+                        nodes.update({
+                            id: node.id,
+                            color: {
+                                background: '#667eea',
+                                border: '#5568d3'
+                            }
+                        });
+                    });
+                    document.getElementById('nodeInfo').style.display = 'none';
+                    document.getElementById('noSelection').style.display = 'block';
+                }
+            });
+        }
+
+        // Handle file input
+        document.getElementById('csvFile').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            document.getElementById('errorMessage').classList.remove('show');
+
+            const fileExtension = file.name.split('.').pop().toLowerCase();
+            
+            if (fileExtension === 'xlsx' || fileExtension === 'xls') {
+                // Handle Excel files
+                parseXLSX(file)
+                    .then(data => {
+                        buildGraph(data);
+                    })
+                    .catch(error => {
+                        document.getElementById('errorMessage').textContent = 'Error: ' + error.message;
+                        document.getElementById('errorMessage').classList.add('show');
+                    });
+            } else {
+                // Handle CSV files
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    try {
+                        const text = event.target.result;
+                        const data = parseCSV(text);
+                        buildGraph(data);
+                    } catch (error) {
+                        document.getElementById('errorMessage').textContent = 'Error: ' + error.message;
+                        document.getElementById('errorMessage').classList.add('show');
+                    }
+                };
+                reader.readAsText(file);
+            }
+        });
+
+        // Try to load the default CSV if available
+        window.addEventListener('load', function() {
+            // You can preload a CSV here if needed
+        });
+    </script>
+</body>
+</html>
+
